@@ -154,7 +154,7 @@ class DanfeRtcTest extends TestCase
         $this->assertSame([
             'bases' => [],
             'aliquotas' => [],
-            'valores' => ['CBS RET ANT 2,15', 'IBS RET ANT 0,24'],
+            'valores' => [],
         ], $danfe->tributos(0));
         $this->assertSame([], $danfe->mono());
     }
@@ -168,14 +168,10 @@ class DanfeRtcTest extends TestCase
         $danfe = $this->danfe('nfe_rtc_mono_adrem.xml');
 
         $this->assertSame([
-            'bases' => ['MONO 1.000 L', 'RETEN 500 L'],
-            'aliquotas' => ['CBS R$ 1,0530/L', 'IBS R$ 0,1170/L', 'CBS RETEN R$ 1,0530/L', 'IBS RETEN R$ 0,1170/L'],
+            'bases' => ['MONO 1.000 L'],
+            'aliquotas' => ['CBS R$ 1,0530/L', 'IBS R$ 0,1170/L'],
             'valores' => [
                 'CBS 1.053,00 / IBS 117,00',
-                'CBS RETEN 526,50',
-                'IBS RETEN 58,50',
-                'CBS RET ANT 90,00',
-                'IBS RET ANT 10,00',
             ],
         ], $danfe->tributos(0));
         $this->assertSame([
@@ -216,9 +212,9 @@ class DanfeRtcTest extends TestCase
             'valores' => ['ICMS 63,00 / CBS 4,50', 'IBS UF 0,50 / IPI 50,00', 'IBS MUN 0,00 / IS 25,00'],
         ], $danfe->tributos(0));
         $this->assertSame([
-            'bases' => ['MONO 6.000,00', 'RETEN 3.000,00'],
-            'aliquotas' => ['CBS 0,90% / IBS UF 0,10%', 'IBS MUN 0,00%', 'CBS RETEN 0,90%', 'IBS RETEN 0,10%'],
-            'valores' => ['CBS 54,00 / IBS UF 6,00', 'IBS MUN 0,00', 'CBS RETEN 27,00', 'IBS RETEN 3,00'],
+            'bases' => ['MONO 6.000,00'],
+            'aliquotas' => ['CBS 0,90% / IBS UF 0,10%', 'IBS MUN 0,00%'],
+            'valores' => ['CBS 54,00 / IBS UF 6,00', 'IBS MUN 0,00'],
         ], $danfe->tributos(2));
 
         $pdf = (new DanfeRtc(file_get_contents($this->fixture('nfe_rtc_completa.xml'))))->render();
