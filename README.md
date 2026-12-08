@@ -86,6 +86,30 @@ Ou ainda alterando o composer.json do seu aplicativo inserindo:
 ## Forma de uso
 [DANFE](docs/DANFE.md)
 
+### DANFE RTC: redução de IBS/CBS e retenções
+
+Na `NFePHP\DA\NFe\DanfeRtc`, a exibição dos percentuais de redução é opcional:
+
+```php
+$danfe = new \NFePHP\DA\NFe\DanfeRtc($xml);
+$danfe->setExibirPercentualReducao(true);
+$pdf = $danfe->render();
+```
+
+O padrão é `false`. Quando habilitada, a opção mostra `gRed/pRedAliq` no rodapé
+da descrição de cada item, junto do NCM e do cClassTrib. Se CBS, IBS UF e IBS
+municipal têm o mesmo percentual, o texto é resumido, por exemplo
+`[Red. CBS/IBS 100%]`; caso contrário, os percentuais são identificados por tributo.
+Somente percentuais presentes no XML são exibidos, e as alíquotas efetivas
+permanecem na coluna ALÍQUOTAS. Alterar a opção também refaz um PDF já renderizado.
+
+As bases, alíquotas e valores de retenção monofásica (`gMonoReten`), assim como os
+valores retidos anteriormente (`gMonoRet`), ficam na descrição do produto,
+independentemente da opção de redução. Sem essas informações no XML, não há bloco
+nem espaço reservado para retenções. Os tributos normais continuam nas respectivas
+colunas. Os textos adicionais quebram linhas preservando a fonte configurada e
+a altura necessária de cada item.
+
 ## Log de mudanças e versões
 Acompanhe o [CHANGELOG](CHANGELOG.md) para maiores informações sobre as alterações recentes.
 

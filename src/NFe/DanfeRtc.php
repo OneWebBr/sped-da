@@ -15,6 +15,18 @@ class DanfeRtc extends Danfe
 
     protected float $itemFontSize = self::DEFAULT_ITEM_FONT_SIZE;
 
+    protected bool $exibirPercentualReducao = false;
+
+    public function setExibirPercentualReducao(bool $exibir = false): self
+    {
+        if ($this->exibirPercentualReducao !== $exibir) {
+            $this->exibirPercentualReducao = $exibir;
+            $this->pdf = null;
+        }
+
+        return $this;
+    }
+
     /**
      * Tamanho em pontos dos textos da grade de produtos, inclusive informações adicionais e tributos.
      * Cabeçalhos e demais quadros mantêm seus tamanhos próprios.
@@ -461,7 +473,19 @@ class DanfeRtc extends Danfe
                 false
             );
         }
-        $this->pdf->textBox($x, $y + $hMiolo - $lh, $cols[0], $lh, $medida['rodape'], $aFont, 'B', 'L', 0, '');
+        $this->pdf->textBox(
+            $x,
+            $y + $hMiolo - $medida['hRodape'],
+            $cols[0],
+            $medida['hRodape'],
+            $medida['rodape'],
+            $aFont,
+            $medida['quebrarRodape'] ? 'T' : 'B',
+            'L',
+            0,
+            '',
+            !$medida['quebrarRodape']
+        );
 
         $xCst = $x + $cols[0];
         $this->pdf->textBox($xCst, $y, $cols[1], $lh, $this->cstItem($det), $aFont, 'T', 'C', 0, '');
@@ -520,6 +544,10 @@ class DanfeRtc extends Danfe
         // vai no início da descrição, que quebra em linhas sem encolher a fonte.
         $nome = $codigo === '' ? $nome : $codigo . ' - ' . $nome;
         $info = $this->getTagValue($det, 'infAdProd');
+        $retencoes = $this->informacoesRetencaoItem($det);
+        if ($retencoes !== '') {
+            $info = $info === '' ? $retencoes : $info . "\n" . $retencoes;
+        }
         // O textBox sem $force avança uma linha por tamanho da fonte (fontSize, em mm): as alturas
         // saem da fonte usada, não de um valor fixo. A 1ª linha do nome ocupa a linha da grade ($lh).
         $nNome = max(1, (int) $this->pdf->getNumLines($nome, $wDesc, $aFont));
@@ -528,10 +556,16 @@ class DanfeRtc extends Danfe
         $hInfo = $nInfo * $this->pdf->fontSize;
         $tributos = $this->tributosItem($det);
         $hTexto = $hNome + $hInfo;
-        $hNcm = $lh;
+        $rodape = $this->rodapeItem($det);
+        $quebrarRodape = $this->exibirPercentualReducao && $this->textoReducaoItem($det) !== '';
+        $hRodape = $lh;
+        if ($quebrarRodape) {
+            $nRodape = max(1, (int) $this->pdf->getNumLines($rodape, $wDesc, $aFont));
+            $hRodape += ($nRodape - 1) * $this->pdf->fontSize;
+        }
         // Só as linhas que existem no XML: item sem tributo fica com a altura da descrição.
         $hTax = max(2, count($tributos['bases']), count($tributos['aliquotas']), count($tributos['valores'])) * $lh;
-        $hMiolo = max($hTexto + $hNcm, $hTax);
+        $hMiolo = max($hTexto + $hRodape, $hTax);
 
         return [
             'h' => round($hMiolo + 1.2, 2),
@@ -541,7 +575,9 @@ class DanfeRtc extends Danfe
             'hInfo' => $hInfo,
             'nome' => $nome,
             'info' => $info,
-            'rodape' => $this->rodapeItem($det),
+            'rodape' => $rodape,
+            'hRodape' => $hRodape,
+            'quebrarRodape' => $quebrarRodape,
             'tributos' => $tributos,
         ];
     }
@@ -620,7 +656,8 @@ class DanfeRtc extends Danfe
         // Cada grupo fecha os próprios pares: retenção não divide linha com o tributo normal.
         $cols = $this->colunasItem($this->larguraUtil(1));
         $respiro = 2 * DanfeRtcPdf::RESPIRO_X;
-        foreach ($grupos as $grupo) {
+        // Retenção e retido anteriormente ficam integralmente na descrição do item.
+        foreach (array_slice($grupos, 0, 1) as $grupo) {
             $linhas['bases'] = array_merge($linhas['bases'], $this->linhasRotuladas($grupo[0]));
             $linhas['aliquotas'] = array_merge(
                 $linhas['aliquotas'],
@@ -695,6 +732,41 @@ class DanfeRtc extends Danfe
         ]];
 
         return [$padrao, $reten, $retAnt];
+    }
+
+    /**
+     * @param \DOMElement $det
+     * @return string
+     */
+    protected function informacoesRetencaoItem($det)
+    {
+        $imposto = $this->primeiroFilho($det, 'imposto');
+        $ibscbs = $this->primeiroFilho($imposto, 'IBSCBS');
+        $mono = $this->primeiroFilho($ibscbs, 'gIBSCBSMono');
+        $prod = $this->primeiroFilho($det, 'prod');
+        $unidade = $this->getTagValue($prod, 'uTrib');
+        $grupos = $this->tributosMonoItem($mono, $unidade);
+        $informacoes = [];
+        foreach ([1 => 'Retenção', 2 => 'Retido anteriormente'] as $indice => $titulo) {
+            $partes = [];
+            foreach (['Base', 'Alíquotas', 'Valores'] as $coluna => $rotulo) {
+                $campos = [];
+                foreach ($grupos[$indice][$coluna] as [$tributo, $valor]) {
+                    if ($valor !== '') {
+                        $tributo = trim(str_replace(['RETEN', 'RET ANT'], '', $tributo));
+                        $campos[] = trim($tributo . ' ' . $valor);
+                    }
+                }
+                if ($campos !== []) {
+                    $partes[] = $rotulo . ' ' . implode(', ', $campos);
+                }
+            }
+            if ($partes !== []) {
+                $informacoes[] = '[' . $titulo . ': ' . implode('; ', $partes) . ']';
+            }
+        }
+
+        return implode("\n", $informacoes);
     }
 
     /**
@@ -784,8 +856,46 @@ class DanfeRtc extends Danfe
         if ($classe !== '') {
             $partes[] = '[cClassTrib ' . $classe . ']';
         }
+        if ($this->exibirPercentualReducao) {
+            $reducao = $this->textoReducaoItem($det);
+            if ($reducao !== '') {
+                $partes[] = $reducao;
+            }
+        }
 
         return implode(' ', $partes);
+    }
+
+    /**
+     * @param \DOMElement $det
+     * @return string
+     */
+    protected function textoReducaoItem($det)
+    {
+        $imposto = $this->primeiroFilho($det, 'imposto');
+        $ibscbs = $this->primeiroFilho($imposto, 'IBSCBS');
+        $grupo = $this->primeiroFilho($ibscbs, 'gIBSCBS');
+        $percentuais = [];
+        foreach (['CBS' => 'gCBS', 'IBS UF' => 'gIBSUF', 'IBS MUN' => 'gIBSMun'] as $rotulo => $tag) {
+            $tributo = $this->primeiroFilho($grupo, $tag);
+            $reducao = $this->primeiroFilho($tributo, 'gRed');
+            $valor = $this->getTagValue($reducao, 'pRedAliq');
+            if ($valor !== '') {
+                $percentuais[$rotulo] = rtrim(rtrim(number_format((float) $valor, 4, ',', ''), '0'), ',');
+            }
+        }
+        if ($percentuais === []) {
+            return '';
+        }
+        if (count($percentuais) === 3 && count(array_unique($percentuais)) === 1) {
+            return '[Red. CBS/IBS ' . $percentuais['CBS'] . '%]';
+        }
+        $partes = [];
+        foreach ($percentuais as $rotulo => $valor) {
+            $partes[] = $rotulo . ' ' . $valor . '%';
+        }
+
+        return '[Red. ' . implode(' ', $partes) . ']';
     }
 
     /**
