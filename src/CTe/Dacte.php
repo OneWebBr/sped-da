@@ -335,15 +335,20 @@ class Dacte extends DaCommon
         $y += 24;
         $r = $this->cabecalho($x, $y, $pag, $totPag);
         $y += 70;
-        $r = $this->remetente($x, $y);
-        $x = $this->wPrint * 0.5 + 2;
-        $r = $this->destinatario($x, $y);
-        $y += 19;
-        $x = $xInic;
-        $r = $this->expedidor($x, $y);
-        $x = $this->wPrint * 0.5 + 2;
-        $r = $this->recebedor($x, $y);
-        $y += 19;
+        if ($this->simplificado) {
+            $this->quadrosPartesSimplificado($x, $y);
+            $y += 38;
+        } else {
+            $r = $this->remetente($x, $y);
+            $x = $this->wPrint * 0.5 + 2;
+            $r = $this->destinatario($x, $y);
+            $y += 19;
+            $x = $xInic;
+            $r = $this->expedidor($x, $y);
+            $x = $this->wPrint * 0.5 + 2;
+            $r = $this->recebedor($x, $y);
+            $y += 19;
+        }
         $x = $xInic;
         $r = $this->tomador($x, $y);
         if ($this->tpCTe == '0' || $this->simplificado) {
@@ -476,14 +481,14 @@ class Dacte extends DaCommon
         } else {
             $this->rodape($xInic, $this->hPrint + 2.3);
         }
-        if ($this->modal == 3) {
+        if ($this->simplificado) {
+            $this->trechosContinuacao(1, 71, $totPag);
+        } elseif ($this->modal == 3) {
             if ($this->flagDetContContinuacao == 1) {
                 $this->detContContinuacao(1, 71);
             } elseif ($this->flagDocOrigContinuacao == 1) {
                 $this->docOrigContinuacao(1, 71);
             }
-        } elseif ($this->simplificado) {
-            $this->trechosContinuacao(1, 71, $totPag);
         } else {
             if ($this->flagDocOrigContinuacao == 1) {
                 $this->docOrigContinuacao(1, 71);
@@ -637,7 +642,7 @@ class Dacte extends DaCommon
                 $texto = 'Simplificado';
                 break;
             case '6':
-                $texto = 'Subst. Simplificado';
+                $texto = 'Substituição Simplificado';
                 break;
             default:
                 $texto = 'ERRO' . $tpCTe;
@@ -2881,11 +2886,40 @@ class Dacte extends DaCommon
         if (!$this->simplificado) {
             return $tpMed;
         }
+        // 03 (aferido), 04 (cubado) e 06 (uso operacional) caem no "PESO AFERIDO", como no CT-e normal
         $descricoes = [
             '02' => 'PESO BRUTO',
             '05' => 'PESO BASE DE CALCULO',
         ];
         return $descricoes[$tpMed] ?? $tpMed;
+    }
+
+    /**
+     * Remetente, destinatário, expedidor e recebedor não existem no XML do simplificado:
+     * os quadros ficam no leiaute só com o título (o DACTE não pode trazer o que não está no XML).
+     *
+     * @param number $x
+     * @param number $y
+     */
+    protected function quadrosPartesSimplificado($x, $y)
+    {
+        if ($this->orientacao == 'P') {
+            $maxW = $this->wPrint;
+        } else {
+            $maxW = $this->wPrint - $this->wCanhoto;
+        }
+        $xDireita = $this->wPrint * 0.5 + 2;
+        $wEsquerda = $maxW * 0.5 + 0.5;
+        $wDireita = ($maxW * 0.5) - 0.7;
+        $quadros = [
+            ['REMETENTE', $x, $y, $wEsquerda],
+            ['DESTINATÁRIO', $xDireita, $y, $wDireita],
+            ['EXPEDIDOR', $x, $y + 19, $wEsquerda],
+            ['RECEBEDOR', $xDireita, $y + 19, $wDireita],
+        ];
+        foreach ($quadros as list($titulo, $xQuadro, $yQuadro, $w)) {
+            $this->pdf->textBox($xQuadro, $yQuadro, $w, 19, $titulo, $this->formatPadrao, 'T', 'L', 1, '');
+        }
     }
 
     /**
@@ -2987,11 +3021,26 @@ class Dacte extends DaCommon
     }
 
     /**
+     * Linhas do quadro de trechos na primeira página.
+     * Em paisagem o quadro de documentos começa no fim da folha (o docOrig() já sai cortado),
+     * então os trechos vão todos para as páginas de continuação.
+     *
+     * @return int
+     */
+    protected function linhasNaPrimeiraPagina()
+    {
+        if ($this->orientacao != 'P') {
+            return 0;
+        }
+        return $this->linhasQueCabem($this->alturaQuadroDocumentos());
+    }
+
+    /**
      * @return int
      */
     protected function totalPaginasTrechos()
     {
-        $restantes = count($this->linhasTrechos()) - $this->linhasQueCabem($this->alturaQuadroDocumentos());
+        $restantes = count($this->linhasTrechos()) - $this->linhasNaPrimeiraPagina();
         if ($restantes <= 0) {
             return 1;
         }
@@ -3008,9 +3057,13 @@ class Dacte extends DaCommon
      */
     protected function trechosSimplificado($x = 0, $y = 0)
     {
-        $h = $this->alturaQuadroDocumentos();
-        $linhas = array_slice($this->linhasTrechos(), 0, $this->linhasQueCabem($h));
-        $this->quadroTrechos($x, $y, $h, 'TRECHOS DA PRESTAÇÃO E DOCUMENTOS ORIGINÁRIOS', $linhas);
+        $quantidade = $this->linhasNaPrimeiraPagina();
+        if ($quantidade === 0) {
+            return;
+        }
+        $linhas = array_slice($this->linhasTrechos(), 0, $quantidade);
+        $titulo = 'TRECHOS DA PRESTAÇÃO E DOCUMENTOS ORIGINÁRIOS';
+        $this->quadroTrechos($x, $y, $this->alturaQuadroDocumentos(), $titulo, $linhas);
     }
 
     /**
@@ -3023,7 +3076,7 @@ class Dacte extends DaCommon
     protected function trechosContinuacao($x, $y, $totPag)
     {
         $linhas = $this->linhasTrechos();
-        $inicio = $this->linhasQueCabem($this->alturaQuadroDocumentos());
+        $inicio = $this->linhasNaPrimeiraPagina();
         $h = $this->alturaQuadroContinuacao();
         $porPagina = $this->linhasQueCabem($h);
         for ($pag = 2; $pag <= $totPag; $pag++) {

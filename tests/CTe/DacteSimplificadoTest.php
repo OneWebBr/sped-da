@@ -68,23 +68,14 @@ class DacteSimplificadoTest extends TestCase
 
         $texto = $this->texto($xml);
 
-        $this->assertStringContainsString('Subst. Simplificado', $texto);
+        $this->assertStringContainsString('Substituição Simplificado', $texto);
         $this->assertStringContainsString('CHAVE DO CT-E SUBSTITUÍDO', $texto);
         $this->assertStringContainsString('4326 1112 3456 7800 0195 5700 1000 0000 9910 0000 0990', $texto);
     }
 
     public function testMuitasNfeContinuamNaPaginaSeguinte()
     {
-        $nfes = '';
-        for ($i = 1; $i <= 60; $i++) {
-            $nfes .= '<infNFe><chNFe>4326129876543200019855001' . str_pad((string) $i, 9, '0', STR_PAD_LEFT)
-                . '1000000000</chNFe></infNFe>';
-        }
-        $xml = str_replace(
-            '<infNFe><chNFe>' . self::CHAVE_NFE_TRECHO_2 . '</chNFe></infNFe>',
-            $nfes,
-            $this->xml()
-        );
+        $xml = $this->xmlComNfes(60);
 
         $pdf = (new Parser())->parseContent((new Dacte($xml))->render());
         $texto = $pdf->getText();
@@ -93,6 +84,61 @@ class DacteSimplificadoTest extends TestCase
         $this->assertStringContainsString('1/2', $texto);
         $this->assertStringContainsString('CONTINUAÇÃO', $texto);
         $this->assertStringContainsString('001/000000060', $texto);
+    }
+
+    public function testQuadrosDasPartesSemValorQueNaoEstaNoXml()
+    {
+        $texto = $this->texto($this->xml());
+
+        $this->assertStringContainsString('REMETENTE', $texto);
+        $this->assertStringContainsString('RECEBEDOR', $texto);
+        // só o país do tomador (xPais no XML); os quadros vazios não ganham "BRASIL" de padrão
+        $this->assertSame(1, substr_count($texto, 'BRASIL'));
+    }
+
+    public function testAquaviarioTambemContinuaNaPaginaSeguinte()
+    {
+        $xml = str_replace(
+            ['<modal>01</modal>', '<rodo><RNTRC>12345678</RNTRC></rodo>'],
+            [
+                '<modal>03</modal>',
+                '<aquav><vPrest>500.00</vPrest><vAFRMM>12.50</vAFRMM><xNavio>NAVIO TESTE</xNavio>'
+                . '<direc>S</direc><irin>ABC123</irin></aquav>',
+            ],
+            $this->xmlComNfes(60)
+        );
+
+        $pdf = (new Parser())->parseContent((new Dacte($xml))->render());
+
+        $this->assertGreaterThan(1, count($pdf->getPages()));
+        $this->assertStringContainsString('001/000000060', $pdf->getText());
+    }
+
+    public function testPaisagemNaoPerdeNfe()
+    {
+        $xml = str_replace('<tpImp>1</tpImp>', '<tpImp>2</tpImp>', $this->xmlComNfes(100));
+
+        $texto = (new Parser())->parseContent((new Dacte($xml))->render())->getText();
+
+        $this->assertStringContainsString('TRECHO 1: CANOAS > PORTO ALEGRE', $texto);
+        $this->assertStringContainsString('001/000001111', $texto);
+        $this->assertStringContainsString('001/000000001', $texto);
+        $this->assertStringContainsString('001/000000100', $texto);
+    }
+
+    private function xmlComNfes($quantidade)
+    {
+        $nfes = '';
+        for ($i = 1; $i <= $quantidade; $i++) {
+            $nfes .= '<infNFe><chNFe>4326129876543200019855001' . str_pad((string) $i, 9, '0', STR_PAD_LEFT)
+                . '1000000000</chNFe></infNFe>';
+        }
+
+        return str_replace(
+            '<infNFe><chNFe>' . self::CHAVE_NFE_TRECHO_2 . '</chNFe></infNFe>',
+            $nfes,
+            $this->xml()
+        );
     }
 
     private function xml()
