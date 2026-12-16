@@ -1104,24 +1104,19 @@ class Damdfe extends DaCommon
             $aFont = array('font' => $this->fontePadrao, 'size' => 8, 'style' => 'B');
             $this->pdf->textBox($x1, $y, $x2, 8, $texto, $aFont, 'T', 'L', 0, '', false);
             $y = $y + 2;
-            $chavesNFe = $this->dom->getElementsByTagName('infDoc')->item(0)->getElementsByTagName('chNFe');
-            $chavesCTe = $this->dom->getElementsByTagName('infDoc')->item(0)->getElementsByTagName('chCTe');
-            $chavesMDFe = $this->dom->getElementsByTagName('infDoc')->item(0)->getElementsByTagName('chMDFe');
-            $chaves = [];
-            for ($i = 0; $i < $chavesNFe->length; $i++) {
-                $chaves[] = $chavesNFe->item($i)->nodeValue;
+            $infDoc = $this->dom->getElementsByTagName('infDoc')->item(0);
+            $chavesNFe = $this->chavesNFeDocumentos($infDoc);
+            $chavesCTe = $this->chavesCTeDocumentos($infDoc);
+            $chavesMDFe = [];
+            foreach ($infDoc->getElementsByTagName('chMDFe') as $chMDFe) {
+                $chavesMDFe[] = $chMDFe->nodeValue;
             }
-            for ($i = 0; $i < $chavesCTe->length; $i++) {
-                $chaves[] = $chavesCTe->item($i)->nodeValue;
-            }
-            for ($i = 0; $i < $chavesMDFe->length; $i++) {
-                $chaves[] = $chavesMDFe->item($i)->nodeValue;
-            }
+            $chaves = array_merge($chavesNFe, $chavesCTe, $chavesMDFe);
             $this->chaves = array_slice($chaves, $this->quantidadeChavesLayout);
             $contadorChaves = 0;
-            for ($i = 0; $i < $chavesNFe->length; $i++) {
+            for ($i = 0; $i < count($chavesNFe); $i++) {
                 $y += 4;
-                $texto = $chavesNFe->item($i)->nodeValue;
+                $texto = $chavesNFe[$i];
                 $aFont = array('font' => $this->fontePadrao, 'size' => 8, 'style' => '');
                 $this->pdf->textBox($x1, $y, 70, 8, $texto, $aFont, 'T', 'L', 0, '', false);
                 $contadorChaves++;
@@ -1130,9 +1125,9 @@ class Damdfe extends DaCommon
                     break;
                 }
             }
-            for ($i = 0; $i < $chavesCTe->length; $i++) {
+            for ($i = 0; $i < count($chavesCTe); $i++) {
                 $y += 4;
-                $texto = $chavesCTe->item($i)->nodeValue;
+                $texto = $chavesCTe[$i];
                 $aFont = array('font' => $this->fontePadrao, 'size' => 8, 'style' => '');
                 $this->pdf->textBox($x1, $y, 70, 8, $texto, $aFont, 'T', 'L', 0, '', false);
                 $contadorChaves++;
@@ -1141,9 +1136,9 @@ class Damdfe extends DaCommon
                     break;
                 }
             }
-            for ($i = 0; $i < $chavesMDFe->length; $i++) {
+            for ($i = 0; $i < count($chavesMDFe); $i++) {
                 $y += 4;
-                $texto = $chavesMDFe->item($i)->nodeValue;
+                $texto = $chavesMDFe[$i];
                 $aFont = array('font' => $this->fontePadrao, 'size' => 8, 'style' => '');
                 $this->pdf->textBox($x1, $y, 70, 8, $texto, $aFont, 'T', 'L', 0, '', false);
                 $contadorChaves++;
@@ -1475,5 +1470,50 @@ class Damdfe extends DaCommon
     public function setExibirDocumentosVinculados(bool $exibirDocumentosVinculados): void
     {
         $this->exibirDocumentosVinculados = $exibirDocumentosVinculados;
+    }
+
+    /**
+     * Chaves das NF-e que são documentos da MDF-e (infDoc/infMunDescarga/infNFe). As NF-e de
+     * infCTe/infNFePrestParcial (prestação parcial do CT-e Simplificado, NT MDF-e 2024.002) só
+     * detalham o CT-e e ficam de fora.
+     *
+     * @return string[]
+     */
+    private function chavesNFeDocumentos(\DOMElement $infDoc)
+    {
+        $chaves = [];
+        foreach ($infDoc->getElementsByTagName('chNFe') as $chNFe) {
+            if ($chNFe->parentNode->nodeName === 'infNFePrestParcial') {
+                continue;
+            }
+            $chaves[] = $chNFe->nodeValue;
+        }
+
+        return $chaves;
+    }
+
+    /**
+     * Chaves dos CT-e da MDF-e. O CT-e com prestação parcial (indPrestacaoParcial) entra uma vez em
+     * cada município de descarga e é listado uma vez só; sem prestação parcial a lista fica como está.
+     *
+     * @return string[]
+     */
+    private function chavesCTeDocumentos(\DOMElement $infDoc)
+    {
+        $chaves = [];
+        $parciaisListados = [];
+        foreach ($infDoc->getElementsByTagName('chCTe') as $chCTe) {
+            $chave = $chCTe->nodeValue;
+            $prestacaoParcial = $chCTe->parentNode->getElementsByTagName('indPrestacaoParcial')->length > 0;
+            if ($prestacaoParcial && isset($parciaisListados[$chave])) {
+                continue;
+            }
+            if ($prestacaoParcial) {
+                $parciaisListados[$chave] = true;
+            }
+            $chaves[] = $chave;
+        }
+
+        return $chaves;
     }
 }
