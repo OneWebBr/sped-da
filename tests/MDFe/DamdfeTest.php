@@ -50,4 +50,42 @@ class DamdfeTest extends TestCase
         $pdf = $damdfe->render();
         $this->assertTrue(Utils::pdfContemTexto($pdf, '53250509231544000139550010000568821095071500'));
     }
+
+    private const CHAVE_CTE_PRESTACAO_PARCIAL = '43261211111111000111570010000001011000000010';
+    private const CHAVES_NFE_PRESTACAO_PARCIAL = [
+        '43261222222222000122550010000000011000000011',
+        '43261222222222000122550010000000021000000027',
+        '43261222222222000122550010000000041000000048',
+    ];
+    private const CHAVE_NFE_DOCUMENTO = '43261233333333000133550010000000031000000032';
+
+    /**
+     * CT-e Simplificado com prestação parcial (NT MDF-e 2024.002) entra uma vez em cada município de
+     * descarga: a chave dele vai uma vez nas chaves de acesso, e as NF-e de infNFePrestParcial, que não
+     * são documentos da MDF-e, não aparecem.
+     */
+    public function test_prestacao_parcial_lista_o_cte_uma_vez_e_sem_as_nfe_da_prestacao(): void
+    {
+        $texto = Utils::textoPdf((new Damdfe(file_get_contents(TEST_FIXTURES . 'xml/mdfe_prestacao_parcial.xml')))->render());
+
+        $this->assertSame(1, substr_count($texto, self::CHAVE_CTE_PRESTACAO_PARCIAL));
+        foreach (self::CHAVES_NFE_PRESTACAO_PARCIAL as $chaveNfe) {
+            $this->assertStringNotContainsString($chaveNfe, $texto);
+        }
+        $this->assertStringContainsString(self::CHAVE_NFE_DOCUMENTO, $texto, 'a NF-e documento da MDF-e continua listada');
+    }
+
+    /**
+     * Sem prestação parcial a lista não muda: a chave repetida em dois municípios continua repetida.
+     */
+    public function test_sem_prestacao_parcial_a_lista_de_chaves_nao_muda(): void
+    {
+        $xml = file_get_contents(TEST_FIXTURES . 'xml/mdfe_prestacao_parcial.xml');
+        $xml = preg_replace('#\s*<indPrestacaoParcial>1</indPrestacaoParcial>|\s*<infNFePrestParcial>.*?</infNFePrestParcial>#s', '', $xml);
+
+        $texto = Utils::textoPdf((new Damdfe($xml))->render());
+
+        $this->assertSame(2, substr_count($texto, self::CHAVE_CTE_PRESTACAO_PARCIAL));
+        $this->assertStringContainsString(self::CHAVE_NFE_DOCUMENTO, $texto);
+    }
 }

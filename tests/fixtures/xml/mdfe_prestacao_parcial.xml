@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Fixture sintético (dados fictícios, sem assinatura nem protocolo): MDF-e com CT-e Simplificado
+    em prestação parcial (NT MDF-e 2024.002) em dois municípios de descarga e uma NF-e documento.
+-->
+<MDFe xmlns="http://www.portalfiscal.inf.br/mdfe">
+    <infMDFe Id="MDFe43261211111111000111580010000000011000000019" versao="3.00">
+        <ide>
+            <cUF>43</cUF>
+            <tpAmb>2</tpAmb>
+            <tpEmit>1</tpEmit>
+            <mod>58</mod>
+            <serie>1</serie>
+            <nMDF>1</nMDF>
+            <cMDF>00000001</cMDF>
+            <cDV>9</cDV>
+            <modal>1</modal>
+            <dhEmi>2026-12-16T10:00:00-03:00</dhEmi>
+            <tpEmis>1</tpEmis>
+            <procEmi>0</procEmi>
+            <verProc>1.0</verProc>
+            <UFIni>RS</UFIni>
+            <UFFim>RS</UFFim>
+            <infMunCarrega>
+                <cMunCarrega>4314902</cMunCarrega>
+                <xMunCarrega>Porto Alegre</xMunCarrega>
+            </infMunCarrega>
+        </ide>
+        <emit>
+            <CNPJ>11111111000111</CNPJ>
+            <IE>1111111111</IE>
+            <xNome>TRANSPORTADORA FICTICIA DE TESTE LTDA</xNome>
+            <enderEmit>
+                <xLgr>RUA FICTICIA</xLgr>
+                <nro>1</nro>
+                <xBairro>Centro</xBairro>
+                <cMun>4314902</cMun>
+                <xMun>Porto Alegre</xMun>
+                <CEP>90000000</CEP>
+                <UF>RS</UF>
+            </enderEmit>
+        </emit>
+        <infModal versaoModal="3.00">
+            <rodo>
+                <infANTT/>
+                <veicTracao>
+                    <placa>AAA0A00</placa>
+                    <RENAVAM>00000000000</RENAVAM>
+                    <tara>1000</tara>
+                    <condutor>
+                        <xNome>CONDUTOR FICTICIO</xNome>
+                        <CPF>11111111111</CPF>
+                    </condutor>
+                    <tpRod>02</tpRod>
+                    <tpCar>02</tpCar>
+                    <UF>RS</UF>
+                </veicTracao>
+            </rodo>
+        </infModal>
+        <infDoc>
+            <infMunDescarga>
+                <cMunDescarga>4314902</cMunDescarga>
+                <xMunDescarga>Porto Alegre</xMunDescarga>
+                <infCTe>
+                    <chCTe>43261211111111000111570010000001011000000010</chCTe>
+                    <indPrestacaoParcial>1</indPrestacaoParcial>
+                    <infNFePrestParcial>
+                        <chNFe>43261222222222000122550010000000011000000011</chNFe>
+                    </infNFePrestParcial>
+                    <infNFePrestParcial>
+                        <chNFe>43261222222222000122550010000000021000000027</chNFe>
+                    </infNFePrestParcial>
+                </infCTe>
+                <infNFe>
+                    <chNFe>43261233333333000133550010000000031000000032</chNFe>
+                </infNFe>
+            </infMunDescarga>
+            <infMunDescarga>
+                <cMunDescarga>4309209</cMunDescarga>
+                <xMunDescarga>Gravatai</xMunDescarga>
+                <infCTe>
+                    <chCTe>43261211111111000111570010000001011000000010</chCTe>
+                    <indPrestacaoParcial>1</indPrestacaoParcial>
+                    <infNFePrestParcial>
+                        <chNFe>43261222222222000122550010000000041000000048</chNFe>
+                    </infNFePrestParcial>
+                </infCTe>
+            </infMunDescarga>
+        </infDoc>
+        <prodPred>
+            <tpCarga>05</tpCarga>
+            <xProd>PRODUTO FICTICIO</xProd>
+        </prodPred>
+        <tot>
+            <qCTe>2</qCTe>
+            <qNFe>1</qNFe>
+            <vCarga>1000.00</vCarga>
+            <cUnid>01</cUnid>
+            <qCarga>100.0000</qCarga>
+        </tot>
+        <infAdic/>
+    </infMDFe>
+    <infMDFeSupl>
+        <qrCodMDFe><![CDATA[https://dfe-portal.svrs.rs.gov.br/mdfe/qrCode?chMDFe=43261211111111000111580010000000011000000019&tpAmb=2]]></qrCodMDFe>
+    </infMDFeSupl>
+</MDFe>
