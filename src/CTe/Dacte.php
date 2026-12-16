@@ -83,6 +83,13 @@ class Dacte extends DaCommon
     protected $flagDocOrigContinuacao;
     protected $flagDetContContinuacao;
     protected $arrayNFe = array();
+    /**
+     * CT-e Simplificado (tpCTe 5 ou 6, NT 2026.004): sem remetente/destinatário, com trechos (det)
+     * @var bool
+     */
+    protected $simplificado = false;
+    protected $det = [];
+    protected $linhasTrechos;
     protected $totPag;
     protected $margemInterna = 0;
     protected $formatoChave = "#### #### #### #### #### #### #### #### #### #### ####";
@@ -115,7 +122,8 @@ class Dacte extends DaCommon
         if (!empty($xml)) {
             $this->dom = new Dom();
             $this->dom->loadXML($this->xml);
-            $this->cteProc = $this->dom->getElementsByTagName("cteProc")->item(0);
+            $this->cteProc = $this->dom->getElementsByTagName("cteProc")->item(0)
+                ?: $this->dom->getElementsByTagName("cteSimpProc")->item(0);
             if (empty($this->dom->getElementsByTagName("infCte")->item(0))) {
                 throw new \Exception('Isso não é um CT-e.');
             }
@@ -125,6 +133,7 @@ class Dacte extends DaCommon
                 throw new \Exception("O xml deve ser CT-e modelo 57.");
             }
             $this->tpCTe = $this->getTagValue($this->ide, "tpCTe");
+            $this->simplificado = in_array($this->tpCTe, ['5', '6'], true);
             $this->emit = $this->dom->getElementsByTagName("emit")->item(0);
             $this->enderEmit = $this->dom->getElementsByTagName("enderEmit")->item(0);
             $this->rem = $this->dom->getElementsByTagName("rem")->item(0);
@@ -153,10 +162,15 @@ class Dacte extends DaCommon
                 $this->chaveCTeRef = $this->getTagValue($this->infCteComp, "chCTe");
             } elseif ($this->tpCTe == 2) {
                 $this->chaveCTeRef = $this->getTagValue($this->infCteAnu, "chCte");
-            } elseif ($this->tpCTe == 3) {
+            } elseif ($this->tpCTe == 3 || $this->tpCTe == 6) {
                 $this->chaveCTeRef = $this->getTagValue($this->infCteSub, "chCte");
             }
             $this->vPrest = $this->dom->getElementsByTagName("vPrest")->item(0);
+            if ($this->simplificado) {
+                // no simplificado vPrest é o valor do trecho; o total do CT-e fica em total/vTPrest e vTRec
+                $this->vPrest = $this->dom->getElementsByTagName("total")->item(0);
+                $this->det = $this->dom->getElementsByTagName("det");
+            }
             $this->Comp = $this->dom->getElementsByTagName("Comp");
             $this->infNF = $this->dom->getElementsByTagName("infNF");
             $this->infNFe = $this->dom->getElementsByTagName("infNFe");
@@ -207,6 +221,10 @@ class Dacte extends DaCommon
                     $this->toma = $this->toma4;
                     $this->enderToma = $this->getTagValue($this->toma4, "enderToma");
                     break;
+            }
+            if ($this->simplificado) {
+                $this->toma = $this->filhoDoInfCte('toma');
+                $this->enderToma = empty($this->toma) ? null : $this->toma->getElementsByTagName('enderToma')->item(0);
             }
             $this->tpEmis = $this->getTagValue($this->ide, "tpEmis");
             $this->tpImp = $this->getTagValue($this->ide, "tpImp");
@@ -305,6 +323,9 @@ class Dacte extends DaCommon
         $this->pdf->setTextColor(0, 0, 0);
         //calculo do numero de páginas ???
         $totPag = 1;
+        if ($this->simplificado) {
+            $totPag = $this->totalPaginasTrechos();
+        }
         //montagem da primeira página
         $pag = 1;
         $x = $xInic;
@@ -314,19 +335,24 @@ class Dacte extends DaCommon
         $y += 24;
         $r = $this->cabecalho($x, $y, $pag, $totPag);
         $y += 70;
-        $r = $this->remetente($x, $y);
-        $x = $this->wPrint * 0.5 + 2;
-        $r = $this->destinatario($x, $y);
-        $y += 19;
-        $x = $xInic;
-        $r = $this->expedidor($x, $y);
-        $x = $this->wPrint * 0.5 + 2;
-        $r = $this->recebedor($x, $y);
-        $y += 19;
+        if ($this->simplificado) {
+            $this->quadrosPartesSimplificado($x, $y);
+            $y += 38;
+        } else {
+            $r = $this->remetente($x, $y);
+            $x = $this->wPrint * 0.5 + 2;
+            $r = $this->destinatario($x, $y);
+            $y += 19;
+            $x = $xInic;
+            $r = $this->expedidor($x, $y);
+            $x = $this->wPrint * 0.5 + 2;
+            $r = $this->recebedor($x, $y);
+            $y += 19;
+        }
         $x = $xInic;
         $r = $this->tomador($x, $y);
-        if ($this->tpCTe == '0') {
-            //Normal
+        if ($this->tpCTe == '0' || $this->simplificado) {
+            //Normal ou Simplificado
             $y += 10;
             $x = $xInic;
             $r = $this->descricaoCarga($x, $y);
@@ -338,7 +364,9 @@ class Dacte extends DaCommon
             $r = $this->impostos($x, $y);
             $y += 13;
             $x = $xInic;
-            if ($this->modal == '3') {
+            if ($this->simplificado) {
+                $r = $this->trechosSimplificado($x, $y);
+            } elseif ($this->modal == '3') {
                 $r = $this->detCont($x, $y);
             } else {
                 $r = $this->docOrig($x, $y);
@@ -453,7 +481,9 @@ class Dacte extends DaCommon
         } else {
             $this->rodape($xInic, $this->hPrint + 2.3);
         }
-        if ($this->modal == 3) {
+        if ($this->simplificado) {
+            $this->trechosContinuacao(1, 71, $totPag);
+        } elseif ($this->modal == 3) {
             if ($this->flagDetContContinuacao == 1) {
                 $this->detContContinuacao(1, 71);
             } elseif ($this->flagDocOrigContinuacao == 1) {
@@ -607,6 +637,12 @@ class Dacte extends DaCommon
                 break;
             case '3':
                 $texto = 'Substituto';
+                break;
+            case '5':
+                $texto = 'Simplificado';
+                break;
+            case '6':
+                $texto = 'Substituição Simplificado';
                 break;
             default:
                 $texto = 'ERRO' . $tpCTe;
@@ -936,7 +972,7 @@ class Dacte extends DaCommon
             'size' => 8,
             'style' => '');
         $this->pdf->textBox($x, $y, $w, $h, $texto, $aFont, 'T', 'L', 0, '');
-        $texto = $this->getTagValue($this->ide, "xMunIni") . ' - ' . $this->getTagValue($this->ide, "UFIni");
+        $texto = $this->localPrestacao('Ini');
         $aFont = $this->formatNegrito;
         $this->pdf->textBox($x, $y + 3.5, $w, $h, $texto, $aFont, 'T', 'L', 0, '');
         //DESTINO DA PRESTAÇÃO
@@ -950,7 +986,7 @@ class Dacte extends DaCommon
             'size' => 8,
             'style' => '');
         $this->pdf->textBox($x, $y, $w, $h, $texto, $aFont, 'T', 'L', 0, '');
-        $texto = $this->getTagValue($this->ide, "xMunFim") . ' - ' . $this->getTagValue($this->ide, "UFFim");
+        $texto = $this->localPrestacao('Fim');
         $aFont = $this->formatNegrito;
         $this->pdf->textBox($x, $y + 3.5, $w, $h, $texto, $aFont, 'T', 'L', 0, '');
         //#########################################################################
@@ -1574,12 +1610,16 @@ class Dacte extends DaCommon
         $qCargaPesoAferido = 0;
         foreach ($this->infQ as $infQ) {
             if (in_array($this->getTagValue($infQ, "cUnid"), array('01', '02'))) {
-                if ($this->getTagValue($infQ, "tpMed") == 'PESO BRUTO')
-                    $qCargaPesoBruto += $this->getTagValue($infQ, "cUnid") == '01' ? $this->getTagValue($infQ, "qCarga") : $this->getTagValue($infQ, "qCarga") * 1000;
-                else if ($this->getTagValue($infQ, "tpMed") == 'PESO BASE DE CALCULO')
-                    $qCargaPesoBaseCalculo += $this->getTagValue($infQ, "cUnid") == '01' ? $this->getTagValue($infQ, "qCarga") : $this->getTagValue($infQ, "qCarga") * 1000;
-                else
-                    $qCargaPesoAferido += $this->getTagValue($infQ, "cUnid") == '01' ? $this->getTagValue($infQ, "qCarga") : $this->getTagValue($infQ, "qCarga") * 1000;
+                $pesoKg = $this->getTagValue($infQ, "cUnid") == '01'
+                    ? $this->getTagValue($infQ, "qCarga")
+                    : $this->getTagValue($infQ, "qCarga") * 1000;
+                if ($this->tipoMedida($infQ) == 'PESO BRUTO') {
+                    $qCargaPesoBruto += $pesoKg;
+                } elseif ($this->tipoMedida($infQ) == 'PESO BASE DE CALCULO') {
+                    $qCargaPesoBaseCalculo += $pesoKg;
+                } else {
+                    $qCargaPesoAferido += $pesoKg;
+                }
             } else {
                 $qCarga += $this->getTagValue($infQ, "qCarga");
             }
@@ -1772,7 +1812,7 @@ class Dacte extends DaCommon
         $texto = 'VALOR A RECEBER';
         $aFont = $this->formatPadrao;
         $this->pdf->textBox($x, $y, $w * 0.14, $h, $texto, $aFont, 'T', 'C', 0, '');
-        $texto = number_format($this->getTagValue($this->vPrest, "vRec"), 2, ",", ".");
+        $texto = number_format($this->valorAReceber(), 2, ",", ".");
         $aFont = array(
             'font' => $this->fontePadrao,
             'size' => 9,
@@ -1780,14 +1820,8 @@ class Dacte extends DaCommon
         $this->pdf->textBox($x, $y + 4, $w * 0.14, $h, $texto, $aFont, 'T', 'C', 0, '');
         $auxX = $oldX;
         $yIniDados += 4;
-        foreach ($this->Comp as $k => $d) {
-            $nome = $this->Comp->item($k)->getElementsByTagName('xNome')->item(0)->nodeValue;
-            $valor = number_format(
-                $this->Comp->item($k)->getElementsByTagName('vComp')->item(0)->nodeValue,
-                2,
-                ",",
-                "."
-            );
+        foreach ($this->componentesValor() as list($nome, $vComp)) {
+            $valor = number_format($vComp, 2, ",", ".");
             if ($auxX > $w * 0.60) {
                 $yIniDados = $yIniDados + 4;
                 $auxX = $oldX;
@@ -1993,7 +2027,7 @@ class Dacte extends DaCommon
         $cUF = $this->ide->getElementsByTagName('cUF')->item(0)->nodeValue;
         $CNPJ = "00000000000000" . $this->emit->getElementsByTagName('CNPJ')->item(0)->nodeValue;
         $CNPJ = substr($CNPJ, -14);
-        $vCT = number_format($this->getTagValue($this->vPrest, "vRec"), 2, "", "") * 100;
+        $vCT = number_format($this->valorAReceber(), 2, "", "") * 100;
         $ICMS_CST = $this->getTagValue($this->ICMS, "CST");
         switch ($ICMS_CST) {
             case '00':
@@ -2777,6 +2811,327 @@ class Dacte extends DaCommon
                 $auxX += $w * 0.15;
                 $contador++;
             }
+        }
+    }
+
+    /**
+     * Valor a receber do CT-e: vPrest/vRec no CT-e normal, total/vTRec no simplificado.
+     *
+     * @return float
+     */
+    protected function valorAReceber()
+    {
+        return (float) $this->getTagValue($this->vPrest, $this->simplificado ? 'vTRec' : 'vRec');
+    }
+
+    /**
+     * Componentes do valor da prestação, na ordem do XML: [[nome, valor], ...].
+     * No simplificado os componentes ficam em cada trecho (det/Comp); o DACTE soma os de mesmo nome.
+     *
+     * @return array
+     */
+    protected function componentesValor()
+    {
+        $componentes = [];
+        if (!$this->simplificado) {
+            foreach ($this->Comp as $comp) {
+                $componentes[] = [$this->getTagValue($comp, 'xNome'), (float) $this->getTagValue($comp, 'vComp')];
+            }
+            return $componentes;
+        }
+        $porNome = [];
+        foreach ($this->Comp as $comp) {
+            $nome = $this->getTagValue($comp, 'xNome');
+            $porNome[$nome] = ($porNome[$nome] ?? 0) + (float) $this->getTagValue($comp, 'vComp');
+        }
+        foreach ($porNome as $nome => $valor) {
+            $componentes[] = [$nome, $valor];
+        }
+        return $componentes;
+    }
+
+    /**
+     * Início/término da prestação no cabeçalho.
+     * O simplificado só tem a UF no ide; o município entra quando todos os trechos têm o mesmo.
+     *
+     * @param string $sufixo Ini ou Fim
+     * @return string
+     */
+    protected function localPrestacao($sufixo)
+    {
+        $uf = $this->getTagValue($this->ide, 'UF' . $sufixo);
+        if (!$this->simplificado) {
+            return $this->getTagValue($this->ide, 'xMun' . $sufixo) . ' - ' . $uf;
+        }
+        $municipios = [];
+        foreach ($this->det as $det) {
+            $municipios[$this->getTagValue($det, 'xMun' . $sufixo)] = true;
+        }
+        if (count($municipios) === 1) {
+            return key($municipios) . ' - ' . $uf;
+        }
+        return $uf;
+    }
+
+    /**
+     * No simplificado o tpMed é código (02 = peso bruto, 05 = peso base de cálculo...).
+     * Devolve o texto que o descricaoCarga() já usa para separar os pesos.
+     *
+     * @param \DOMElement $infQ
+     * @return string
+     */
+    protected function tipoMedida($infQ)
+    {
+        $tpMed = $this->getTagValue($infQ, 'tpMed');
+        if (!$this->simplificado) {
+            return $tpMed;
+        }
+        // 03 (aferido), 04 (cubado) e 06 (uso operacional) caem no "PESO AFERIDO", como no CT-e normal
+        $descricoes = [
+            '02' => 'PESO BRUTO',
+            '05' => 'PESO BASE DE CALCULO',
+        ];
+        return $descricoes[$tpMed] ?? $tpMed;
+    }
+
+    /**
+     * Remetente, destinatário, expedidor e recebedor não existem no XML do simplificado:
+     * os quadros ficam no leiaute só com o título (o DACTE não pode trazer o que não está no XML).
+     *
+     * @param number $x
+     * @param number $y
+     */
+    protected function quadrosPartesSimplificado($x, $y)
+    {
+        if ($this->orientacao == 'P') {
+            $maxW = $this->wPrint;
+        } else {
+            $maxW = $this->wPrint - $this->wCanhoto;
+        }
+        $xDireita = $this->wPrint * 0.5 + 2;
+        $wEsquerda = $maxW * 0.5 + 0.5;
+        $wDireita = ($maxW * 0.5) - 0.7;
+        $quadros = [
+            ['REMETENTE', $x, $y, $wEsquerda],
+            ['DESTINATÁRIO', $xDireita, $y, $wDireita],
+            ['EXPEDIDOR', $x, $y + 19, $wEsquerda],
+            ['RECEBEDOR', $xDireita, $y + 19, $wDireita],
+        ];
+        foreach ($quadros as list($titulo, $xQuadro, $yQuadro, $w)) {
+            $this->pdf->textBox($xQuadro, $yQuadro, $w, 19, $titulo, $this->formatPadrao, 'T', 'L', 1, '');
+        }
+    }
+
+    /**
+     * Filho direto do infCte (no simplificado "toma" é o grupo e também a tag do código dentro dele).
+     *
+     * @param string $nome
+     * @return \DOMElement|null
+     */
+    protected function filhoDoInfCte($nome)
+    {
+        foreach ($this->infCte->childNodes as $filho) {
+            if ($filho instanceof \DOMElement && $filho->localName === $nome) {
+                return $filho;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Altura do quadro de documentos da primeira página (a mesma do docOrig()).
+     *
+     * @return float
+     */
+    protected function alturaQuadroDocumentos()
+    {
+        if ($this->modal == '1') {
+            return $this->lota == 1 ? 35 : 53;
+        }
+        if ($this->modal == '2') {
+            return 53;
+        }
+        if ($this->modal == '3' || $this->modal == '6') {
+            return 27.6;
+        }
+        return 35;
+    }
+
+    /**
+     * Linhas do quadro de trechos do simplificado, cada uma com 3,5 mm:
+     * a chave do CT-e substituído (tpCTe 6), o cabeçalho de cada trecho e as NF-e do trecho, duas por linha.
+     *
+     * @return array
+     */
+    protected function linhasTrechos()
+    {
+        if ($this->linhasTrechos !== null) {
+            return $this->linhasTrechos;
+        }
+        $linhas = [];
+        if ($this->tpCTe == '6') {
+            $linhas[] = [
+                'tipo' => 'substituido',
+                'texto' => 'CHAVE DO CT-E SUBSTITUÍDO: ' . $this->formatField($this->chaveCTeRef, $this->formatoChave),
+            ];
+        }
+        foreach ($this->det as $det) {
+            $linhas[] = [
+                'tipo' => 'trecho',
+                'texto' => 'TRECHO ' . $det->getAttribute('nItem') . ': '
+                    . $this->getTagValue($det, 'xMunIni') . ' > ' . $this->getTagValue($det, 'xMunFim'),
+                'vPrest' => 'VALOR DA PRESTAÇÃO: '
+                    . number_format((float) $this->getTagValue($det, 'vPrest'), 2, ',', '.'),
+                'vRec' => 'VALOR A RECEBER: ' . number_format((float) $this->getTagValue($det, 'vRec'), 2, ',', '.'),
+            ];
+            $chaves = [];
+            foreach ($det->getElementsByTagName('infNFe') as $infNFe) {
+                $chaves[] = $this->getTagValue($infNFe, 'chNFe');
+            }
+            foreach ($det->getElementsByTagName('infDocAnt') as $infDocAnt) {
+                $chaves[] = $this->getTagValue($infDocAnt, 'chCTe');
+            }
+            foreach (array_chunk($chaves, 2) as $par) {
+                $linhas[] = ['tipo' => 'documentos', 'chaves' => $par];
+            }
+        }
+        $this->linhasTrechos = $linhas;
+        return $linhas;
+    }
+
+    /**
+     * Quantas linhas de 3,5 mm cabem num quadro com título de altura $h.
+     *
+     * @param float $h
+     * @return int
+     */
+    protected function linhasQueCabem($h)
+    {
+        return max(1, (int) floor(($h - 4.4) / 3.5));
+    }
+
+    /**
+     * Altura do quadro de trechos nas páginas de continuação (do y 71 até antes do rodapé).
+     *
+     * @return float
+     */
+    protected function alturaQuadroContinuacao()
+    {
+        return $this->hPrint - 71 - 6;
+    }
+
+    /**
+     * Linhas do quadro de trechos na primeira página.
+     * Em paisagem o quadro de documentos começa no fim da folha (o docOrig() já sai cortado),
+     * então os trechos vão todos para as páginas de continuação.
+     *
+     * @return int
+     */
+    protected function linhasNaPrimeiraPagina()
+    {
+        if ($this->orientacao != 'P') {
+            return 0;
+        }
+        return $this->linhasQueCabem($this->alturaQuadroDocumentos());
+    }
+
+    /**
+     * @return int
+     */
+    protected function totalPaginasTrechos()
+    {
+        $restantes = count($this->linhasTrechos()) - $this->linhasNaPrimeiraPagina();
+        if ($restantes <= 0) {
+            return 1;
+        }
+        return 1 + (int) ceil($restantes / $this->linhasQueCabem($this->alturaQuadroContinuacao()));
+    }
+
+    /**
+     * trechosSimplificado
+     * No CT-e Simplificado os documentos originários ficam em cada trecho (det):
+     * o quadro mostra os trechos com valores e as NF-e de cada um.
+     *
+     * @param number $x Posição horizontal canto esquerdo
+     * @param number $y Posição vertical canto superior
+     */
+    protected function trechosSimplificado($x = 0, $y = 0)
+    {
+        $quantidade = $this->linhasNaPrimeiraPagina();
+        if ($quantidade === 0) {
+            return;
+        }
+        $linhas = array_slice($this->linhasTrechos(), 0, $quantidade);
+        $titulo = 'TRECHOS DA PRESTAÇÃO E DOCUMENTOS ORIGINÁRIOS';
+        $this->quadroTrechos($x, $y, $this->alturaQuadroDocumentos(), $titulo, $linhas);
+    }
+
+    /**
+     * Páginas seguintes do quadro de trechos, quando não couberem na primeira.
+     *
+     * @param number $x
+     * @param number $y
+     * @param int $totPag
+     */
+    protected function trechosContinuacao($x, $y, $totPag)
+    {
+        $linhas = $this->linhasTrechos();
+        $inicio = $this->linhasNaPrimeiraPagina();
+        $h = $this->alturaQuadroContinuacao();
+        $porPagina = $this->linhasQueCabem($h);
+        for ($pag = 2; $pag <= $totPag; $pag++) {
+            $this->pdf->addPage($this->orientacao, $this->papel);
+            $this->cabecalho(1, 1, $pag, $totPag);
+            $this->quadroTrechos(
+                $x,
+                $y,
+                $h,
+                'TRECHOS DA PRESTAÇÃO E DOCUMENTOS ORIGINÁRIOS - CONTINUAÇÃO',
+                array_slice($linhas, $inicio, $porPagina)
+            );
+            $inicio += $porPagina;
+        }
+    }
+
+    /**
+     * @param number $x
+     * @param number $y
+     * @param float $h
+     * @param string $titulo
+     * @param array $linhas
+     */
+    protected function quadroTrechos($x, $y, $h, $titulo, array $linhas)
+    {
+        if ($this->orientacao == 'P') {
+            $w = $this->wPrint;
+        } else {
+            $w = $this->wPrint - $this->wCanhoto;
+        }
+        $this->pdf->textBox($x, $y, $w, $h, $titulo, $this->formatPadrao, 'T', 'C', 1, '');
+        $y += 3.4;
+        $this->pdf->line($x, $y, $w + 1, $y);
+        $y += 0.5;
+        $fonte = ['font' => $this->fontePadrao, 'size' => 7, 'style' => ''];
+        $negrito = ['font' => $this->fontePadrao, 'size' => 7, 'style' => 'B'];
+        foreach ($linhas as $linha) {
+            if ($linha['tipo'] === 'substituido') {
+                $this->pdf->textBox($x, $y, $w, 3.5, $linha['texto'], $negrito, 'T', 'L', 0, '');
+            } elseif ($linha['tipo'] === 'trecho') {
+                $this->pdf->textBox($x, $y, $w * 0.52, 3.5, $linha['texto'], $negrito, 'T', 'L', 0, '');
+                $this->pdf->textBox($x + $w * 0.52, $y, $w * 0.25, 3.5, $linha['vPrest'], $negrito, 'T', 'L', 0, '');
+                $this->pdf->textBox($x + $w * 0.77, $y, $w * 0.23, 3.5, $linha['vRec'], $negrito, 'T', 'L', 0, '');
+            } else {
+                $auxX = $x;
+                foreach ($linha['chaves'] as $chave) {
+                    $tp = substr($chave, 20, 2) == '57' ? 'CT-e' : 'NF-e';
+                    $doc = substr($chave, 22, 3) . '/' . substr($chave, 25, 9);
+                    $this->pdf->textBox($auxX, $y, $w * 0.05, 3.5, $tp, $fonte, 'T', 'L', 0, '');
+                    $this->pdf->textBox($auxX + $w * 0.05, $y, $w * 0.31, 3.5, $chave, $fonte, 'T', 'L', 0, '');
+                    $this->pdf->textBox($auxX + $w * 0.36, $y, $w * 0.13, 3.5, $doc, $fonte, 'T', 'L', 0, '');
+                    $auxX += $w * 0.5;
+                }
+            }
+            $y += 3.5;
         }
     }
 
