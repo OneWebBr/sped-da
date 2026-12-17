@@ -299,6 +299,30 @@ class DanfeRtcTest extends TestCase
         $this->assertStringNotContainsString('351234500000023', $linhas[0]);
     }
 
+    /**
+     * vUnCom com até 4 casas, como o layout antigo (vUnComCasasDec); zero
+     * além da 2ª casa não aparece (#196792).
+     */
+    public function testValorUnitarioComAteQuatroCasas()
+    {
+        $danfe = new class (file_get_contents($this->fixture('nfe_rtc_itens.xml'))) extends DanfeRtc {
+            public function unitario($valor)
+            {
+                $dom = new \DOMDocument();
+                $dom->loadXML("<prod><vUnCom>$valor</vUnCom></prod>");
+
+                return $this->textoValorUnitario($dom->documentElement, 'vUnCom');
+            }
+        };
+
+        $this->assertSame('5,662', $danfe->unitario('5.6620000000'));
+        $this->assertSame('10,00', $danfe->unitario('10.0000000000'));
+        $this->assertSame('25,50', $danfe->unitario('25.5000000000'));
+        $this->assertSame('1.234,5678', $danfe->unitario('1234.5678000000'));
+        $this->assertSame('0,1235', $danfe->unitario('0.1234567890'));
+        $this->assertSame('', $danfe->unitario(''));
+    }
+
     private function paisagem($nome)
     {
         return preg_replace('#<tpImp>\d</tpImp>#', '<tpImp>2</tpImp>', file_get_contents($this->fixture($nome)));
