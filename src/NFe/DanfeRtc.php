@@ -497,7 +497,8 @@ class DanfeRtc extends Danfe
         $this->pdf->textBox($xQtd, $y + $lh, $cols[2], $lh, $un === '' ? '' : '[' . $un . ']', $aFont, 'T', 'C', 0, '');
 
         $xUnit = $xQtd + $cols[2];
-        $this->pdf->textBox($xUnit, $y, $cols[3], $lh, $this->textoNumero($prod, 'vUnCom'), $aFont, 'T', 'R', 0, '');
+        $unitario = $this->textoValorUnitario($prod, 'vUnCom');
+        $this->pdf->textBox($xUnit, $y, $cols[3], $lh, $unitario, $aFont, 'T', 'R', 0, '');
         $xTotal = $xUnit + $cols[3];
         $this->pdf->textBox($xTotal, $y, $cols[4], $lh, $this->textoNumero($prod, 'vProd'), $aFont, 'T', 'R', 0, '');
 
@@ -984,6 +985,29 @@ class DanfeRtc extends Danfe
         }
 
         return number_format((float) $campo->nodeValue, 2, ',', '.');
+    }
+
+    /**
+     * vUnCom é 11v0-10: como no layout antigo (vUnComCasasDec), até 4 casas
+     * (5,662 não vira 5,66), mas sem zero sobrando além da 2ª casa (10,00).
+     *
+     * @param \DOMNode|null $node
+     * @param string $tag
+     * @return string
+     */
+    protected function textoValorUnitario($node, $tag)
+    {
+        if (empty($node)) {
+            return '';
+        }
+        $campo = $this->primeiroFilho($node, $tag) ?: $node->getElementsByTagName($tag)->item(0);
+        if (empty($campo) || $campo->nodeValue === '') {
+            return '';
+        }
+        $casas = max(2, (int) $this->vUnComCasasDec);
+        $texto = number_format((float) $campo->nodeValue, $casas, ',', '.');
+
+        return preg_replace('/(,\d\d\d*?)0+$/', '$1', $texto);
     }
 
     /**
