@@ -90,6 +90,38 @@ class DanfeRtcTest extends TestCase
     }
 
     /**
+     * A coluna CST é a do ICMS com a origem (origem 1 + CST 00 = 100), não o CST 000 do IBS/CBS.
+     */
+    public function testColunaCstMostraOrigemECstDoIcms()
+    {
+        $xml = file_get_contents($this->fixture('nfe_rtc_completa.xml'));
+        $xml = str_replace('<orig>0</orig><CST>00</CST>', '<orig>1</orig><CST>00</CST>', $xml, $trocas);
+        $this->assertSame(1, $trocas);
+
+        $danfe = $this->danfeDoXml($xml);
+
+        $this->assertSame(['100', '010', '015'], [$danfe->cst(0), $danfe->cst(1), $danfe->cst(2)]);
+        $texto = (new Parser())->parseContent($danfe->render())->getText();
+        $this->assertMatchesRegularExpression('/^\s*100\s*$/m', $texto);
+    }
+
+    public function testColunaCstMostraOrigemECsosnNoSimplesNacional()
+    {
+        $this->assertSame('0102', $this->danfe('nfe_rtc_itens.xml')->cst(0));
+    }
+
+    /**
+     * Item sem grupo ICMS (serviço com ISSQN, nota de débito/crédito): resta o CST do IBS/CBS.
+     */
+    public function testColunaCstSemIcmsMostraCstDoIbsCbs()
+    {
+        $xml = file_get_contents($this->fixture('nfe_rtc_itens.xml'));
+        $xml = preg_replace('#<ICMS>.*?</ICMS>#s', '', $xml);
+
+        $this->assertSame('000', $this->danfeDoXml($xml)->cst(0));
+    }
+
+    /**
      * Imune (CST 410) não tem gIBSCBS: nada impresso e nenhuma linha reservada.
      */
     public function testItemImuneNaoOcupaLinhasDeTributo()
@@ -335,7 +367,17 @@ class DanfeRtcTest extends TestCase
 
     private function danfe($nome)
     {
-        return new class (file_get_contents($this->fixture($nome))) extends DanfeRtc {
+        return $this->danfeDoXml(file_get_contents($this->fixture($nome)));
+    }
+
+    private function danfeDoXml($xml)
+    {
+        return new class ($xml) extends DanfeRtc {
+            public function cst($i)
+            {
+                return $this->cstItem($this->det->item($i));
+            }
+
             public function tributos($i)
             {
                 $this->render(); // os pares de tributo são medidos na fonte do PDF
