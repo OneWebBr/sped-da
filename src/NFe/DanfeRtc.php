@@ -912,23 +912,26 @@ class DanfeRtc extends Danfe
     }
 
     /**
+     * Origem + CST/CSOSN do ICMS, como a coluna O/CST do layout anterior: a NT 2026.010 (item 4.3) não lista
+     * o CST entre os campos novos do item. O CST do IBS/CBS já sai no cClassTrib (3 primeiros dígitos) e só
+     * ocupa a coluna quando o item não tem ICMS.
+     *
      * @param \DOMElement $det
      * @return string
      */
     protected function cstItem($det)
     {
-        $ibscbs = $this->primeiroFilho($det->getElementsByTagName('imposto')->item(0), 'IBSCBS');
-        $cst = $this->getTagValue($ibscbs, 'CST');
-        if ($cst !== '') {
-            return $cst;
-        }
         $icms = $det->getElementsByTagName('ICMS')->item(0);
         $cst = $this->getTagValue($icms, 'CST');
         if ($cst === '') {
             $cst = $this->getTagValue($icms, 'CSOSN');
         }
+        if ($cst !== '') {
+            return $this->getTagValue($icms, 'orig') . $cst;
+        }
+        $ibscbs = $this->primeiroFilho($det->getElementsByTagName('imposto')->item(0), 'IBSCBS');
 
-        return $cst;
+        return $this->getTagValue($ibscbs, 'CST');
     }
 
     /**
