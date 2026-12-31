@@ -3979,6 +3979,16 @@ class Danfe extends DaCommon
     }
 
     /**
+     * Valor total da nota impresso no canhoto.
+     *
+     * @return string
+     */
+    protected function valorTotalNota()
+    {
+        return $this->ICMSTot->getElementsByTagName("vNF")->item(0)->nodeValue;
+    }
+
+    /**
      * Monta o canhoto da DANFE (retrato e paisagem)
      *
      * @name   canhotoDANFE
@@ -4063,7 +4073,7 @@ class Danfe extends DaCommon
         }
         $texto .= $this->ymdTodmy($dEmi) . " ";
         $texto .= "VALOR TOTAL: R$ ";
-        $texto .= number_format($this->ICMSTot->getElementsByTagName("vNF")->item(0)->nodeValue, 2, ",", ".") . " ";
+        $texto .= number_format($this->valorTotalNota(), 2, ",", ".") . " ";
         $texto .= "DESTINATÁRIO: ";
         $texto .= $destinatario;
         if ($this->orientacao === 'P') {

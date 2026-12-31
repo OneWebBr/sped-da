@@ -107,12 +107,12 @@ class DanfeRtc extends Danfe
         $w = $this->larguraUtil(1);
         $y = $this->tituloBloco($x, $y, $w, 'TOTAL DOS PRODUTOS E DA NOTA');
         $y = $this->linhaTotais($x, $y, $w, [
-            ['PRODUTOS', $this->textoNumero($this->ICMSTot, 'vProd')],
+            ['PRODUTOS', $this->textoTotalProdutos()],
             ['FRETE', $this->textoNumero($this->ICMSTot, 'vFrete')],
             ['SEGURO', $this->textoNumero($this->ICMSTot, 'vSeg')],
             ['DESCONTO', $this->textoNumero($this->ICMSTot, 'vDesc')],
             ['OUTRAS DESPESAS', $this->textoNumero($this->ICMSTot, 'vOutro')],
-            ['TOTAL DA NOTA', $this->textoNumero($this->ICMSTot, 'vNF')],
+            ['TOTAL DA NOTA', $this->textoTotalNota()],
         ]);
 
         $y = $this->tituloBloco($x, $y, $w, 'TOTAL DO ICMS / IPI');
@@ -497,10 +497,10 @@ class DanfeRtc extends Danfe
         $this->pdf->textBox($xQtd, $y + $lh, $cols[2], $lh, $un === '' ? '' : '[' . $un . ']', $aFont, 'T', 'C', 0, '');
 
         $xUnit = $xQtd + $cols[2];
-        $unitario = $this->textoValorUnitario($prod, 'vUnCom');
+        $unitario = $this->textoUnitarioItem($prod);
         $this->pdf->textBox($xUnit, $y, $cols[3], $lh, $unitario, $aFont, 'T', 'R', 0, '');
         $xTotal = $xUnit + $cols[3];
-        $this->pdf->textBox($xTotal, $y, $cols[4], $lh, $this->textoNumero($prod, 'vProd'), $aFont, 'T', 'R', 0, '');
+        $this->pdf->textBox($xTotal, $y, $cols[4], $lh, $this->textoTotalItem($prod), $aFont, 'T', 'R', 0, '');
 
         $xBase = $xTotal + $cols[4];
         $xAliq = $xBase + $cols[5];
@@ -969,6 +969,88 @@ class DanfeRtc extends Danfe
         $texto = number_format((float) $campo->nodeValue, 4, ',', '.');
 
         return preg_replace('/(,\d\d)0{1,2}$/', '$1', $texto);
+    }
+
+    /**
+     * vNFTot (W60) é facultativo: quando vem no XML, o total impresso coincide com ele
+     * (NT 2026.010 v1.10, item 4.11), no quadro de totais e no canhoto.
+     *
+     * @return string
+     */
+    protected function valorTotalNota()
+    {
+        $total = $this->dom->getElementsByTagName('total')->item(0);
+
+        return $this->tagPreenchida($total, 'vNFTot')
+            ? $this->primeiroFilho($total, 'vNFTot')->nodeValue
+            : parent::valorTotalNota();
+    }
+
+    /**
+     * @return string
+     */
+    protected function textoTotalNota()
+    {
+        return number_format((float) $this->valorTotalNota(), 2, ',', '.');
+    }
+
+    /**
+     * Soma dos itens impressos (NT 2026.010 v1.10, item 4.11). vProdFinal não tem totalizador:
+     * só é somado quando todos os itens que compõem o total o informam, para não misturar as bases.
+     *
+     * @return string
+     */
+    protected function textoTotalProdutos()
+    {
+        $soma = null;
+        foreach ($this->det as $det) {
+            $prod = $det->getElementsByTagName('prod')->item(0);
+            if ($this->getTagValue($prod, 'indTot') === '0') {
+                continue;
+            }
+            if (!$this->tagPreenchida($prod, 'vProdFinal')) {
+                return $this->textoNumero($this->ICMSTot, 'vProd');
+            }
+            $soma += (float) $this->primeiroFilho($prod, 'vProdFinal')->nodeValue;
+        }
+
+        return $soma === null
+            ? $this->textoNumero($this->ICMSTot, 'vProd')
+            : number_format($soma, 2, ',', '.');
+    }
+
+    /**
+     * Preço final do item (NT 2026.012), quando informado; senão, vUnCom.
+     *
+     * @param \DOMElement $prod
+     * @return string
+     */
+    protected function textoUnitarioItem($prod)
+    {
+        return $this->textoValorUnitario($prod, $this->tagPreenchida($prod, 'vUnComFinal') ? 'vUnComFinal' : 'vUnCom');
+    }
+
+    /**
+     * Total final do item (NT 2026.012), quando informado; senão, vProd.
+     *
+     * @param \DOMElement $prod
+     * @return string
+     */
+    protected function textoTotalItem($prod)
+    {
+        return $this->textoNumero($prod, $this->tagPreenchida($prod, 'vProdFinal') ? 'vProdFinal' : 'vProd');
+    }
+
+    /**
+     * @param \DOMNode|null $node
+     * @param string $tag
+     * @return bool
+     */
+    protected function tagPreenchida($node, $tag)
+    {
+        $campo = $this->primeiroFilho($node, $tag);
+
+        return $campo !== null && trim($campo->nodeValue) !== '';
     }
 
     /**

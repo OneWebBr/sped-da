@@ -355,6 +355,124 @@ class DanfeRtcTest extends TestCase
         $this->assertSame('', $danfe->unitario(''));
     }
 
+    /**
+     * Sem vNFTot, vUnComFinal e vProdFinal, valem vNF, vUnCom e vProd (#197116).
+     */
+    public function testSemValoresFinaisMantemOsCamposAtuais()
+    {
+        $danfe = $this->danfeDoXml($this->xmlSemVNFTot());
+
+        $this->assertSame('430,50', $danfe->totalNota());
+        $this->assertSame('430,50', $danfe->totalProdutos());
+        $this->assertSame(['10,00', '10,00'], $danfe->valoresItem(0));
+    }
+
+    /**
+     * NT 2026.010, item 4.11: com vNFTot no XML, o total impresso coincide com ele,
+     * no quadro de totais e no canhoto, em retrato e paisagem.
+     *
+     * @dataProvider orientacoes
+     */
+    public function testTotalDaNotaUsaVNFTot($tpImp)
+    {
+        $xml = str_replace('<vNFTot>430.50<', '<vNFTot>1434.80<', $this->xmlItens(), $trocas);
+        $this->assertSame(1, $trocas);
+        $xml = preg_replace('#<tpImp>\d</tpImp>#', "<tpImp>$tpImp</tpImp>", $xml);
+        $danfe = $this->danfeDoXml($xml);
+
+        $this->assertSame('1.434,80', $danfe->totalNota());
+        $this->assertSame('430,50', $danfe->totalProdutos());
+        $texto = $this->textoCorrido($danfe->render());
+        $this->assertSame(2, substr_count($texto, '1.434,80'));
+        $this->assertStringContainsString('VALOR TOTAL: R$ 1.434,80', $texto);
+    }
+
+    public function orientacoes()
+    {
+        return ['retrato' => [1], 'paisagem' => [2]];
+    }
+
+    /**
+     * O layout antigo continua com vNF no canhoto.
+     */
+    public function testDanfeAntigoMantemVNFNoCanhoto()
+    {
+        $xml = str_replace('<vNFTot>430.50<', '<vNFTot>1434.80<', $this->xmlItens());
+        $texto = $this->textoCorrido((new Danfe($xml))->render());
+
+        $this->assertStringContainsString('VALOR TOTAL: R$ 430,50', $texto);
+        $this->assertStringNotContainsString('1.434,80', $texto);
+    }
+
+    public function testTagVaziaMantemOsCamposAtuais()
+    {
+        $xml = str_replace('<vNFTot>430.50<', '<vNFTot><', $this->xmlItens());
+        $danfe = $this->danfeDoXml($this->comValoresFinais($xml, '', ''));
+
+        $this->assertSame('430,50', $danfe->totalNota());
+        $this->assertSame('430,50', $danfe->totalProdutos());
+        $this->assertSame(['10,00', '10,00'], $danfe->valoresItem(0));
+    }
+
+    /**
+     * Com vUnComFinal e vProdFinal em todos os itens, o total dos produtos é a soma dos itens impressos.
+     */
+    public function testItensUsamOsValoresFinais()
+    {
+        $danfe = $this->danfeDoXml($this->comValoresFinais($this->xmlItens(), '11.2345000000', '211.23'));
+
+        $this->assertSame(['11,2345', '211,23'], $danfe->valoresItem(0));
+        $this->assertSame('1.267,38', $danfe->totalProdutos());
+        $texto = $this->textoCorrido($danfe->render());
+        $this->assertSame(6, substr_count($texto, '11,2345'));
+        $this->assertStringContainsString('1.267,38', $texto);
+    }
+
+    /**
+     * Item com indTot=0 não compõe o total dos produtos, como no vProd de ICMSTot.
+     */
+    public function testItemForaDoTotalNaoEntraNaSoma()
+    {
+        $xml = $this->comValoresFinais($this->xmlItens(), '11.2345000000', '211.23');
+        $xml = preg_replace('#<indTot>1</indTot>#', '<indTot>0</indTot>', $xml, 1);
+
+        $this->assertSame('1.056,15', $this->danfeDoXml($xml)->totalProdutos());
+    }
+
+    /**
+     * Só parte dos itens com vProdFinal: cada item imprime o que tem, mas o total não mistura as bases.
+     */
+    public function testValorFinalEmParteDosItensMantemOTotalDosProdutos()
+    {
+        $danfe = $this->danfeDoXml($this->comValoresFinais($this->xmlItens(), '11.2345000000', '211.23', 1));
+
+        $this->assertSame(['11,2345', '211,23'], $danfe->valoresItem(0));
+        $this->assertSame(['200,00', '200,00'], $danfe->valoresItem(4));
+        $this->assertSame('430,50', $danfe->totalProdutos());
+    }
+
+    private function xmlItens()
+    {
+        return file_get_contents($this->fixture('nfe_rtc_itens.xml'));
+    }
+
+    private function xmlSemVNFTot()
+    {
+        return preg_replace('#<vNFTot>.*?</vNFTot>#', '', $this->xmlItens());
+    }
+
+    private function comValoresFinais($xml, $unitario, $total, $limite = -1)
+    {
+        $campos = "<vUnComFinal>$unitario</vUnComFinal><vProdFinal>$total</vProdFinal>";
+
+        return preg_replace('#</prod>#', $campos . '</prod>', $xml, $limite);
+    }
+
+    private function textoCorrido($pdf)
+    {
+        return preg_replace('/\s+/', ' ', (new Parser())->parseContent($pdf)->getText());
+    }
+
     private function paisagem($nome)
     {
         return preg_replace('#<tpImp>\d</tpImp>#', '<tpImp>2</tpImp>', file_get_contents($this->fixture($nome)));
@@ -382,6 +500,23 @@ class DanfeRtcTest extends TestCase
             {
                 $this->render(); // os pares de tributo são medidos na fonte do PDF
                 return $this->tributosItem($this->det->item($i));
+            }
+
+            public function totalNota()
+            {
+                return $this->textoTotalNota();
+            }
+
+            public function totalProdutos()
+            {
+                return $this->textoTotalProdutos();
+            }
+
+            public function valoresItem($i)
+            {
+                $prod = $this->det->item($i)->getElementsByTagName('prod')->item(0);
+
+                return [$this->textoUnitarioItem($prod), $this->textoTotalItem($prod)];
             }
 
             public function mono()
